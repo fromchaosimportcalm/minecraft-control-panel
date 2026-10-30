@@ -7,125 +7,130 @@
 <meta name="apple-mobile-web-app-title" content="Minecraft">
 <title>Minecraft Control</title>
 <style>
-body{font-family:system-ui,sans-serif;max-width:650px;margin:auto;padding:18px;background:#111;color:#eee}
-h1{font-size:1.5rem}
+body{font-family:system-ui,sans-serif;max-width:650px;margin:auto;padding:0 18px;background:#111;color:#eee}
 .card{background:#1d1d1d;border-radius:14px;padding:16px;margin:12px 0}
-label{display:block;margin-bottom:6px;color:#aaa}
+h3{margin:0 0 12px}
 select,input,button{font:inherit;border-radius:10px;border:1px solid #444;padding:12px;background:#292929;color:#fff}
 select,input{width:100%;box-sizing:border-box}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 button{cursor:pointer;font-weight:600}
 button:active{transform:scale(.98)}
+button:disabled{opacity:.5}
 .wide{width:100%;margin-top:10px}
-.status{position:sticky;bottom:0;min-height:24px;padding:12px 0;background:#111;color:#aaa}
+.status{position:sticky;bottom:0;min-height:24px;padding:12px 18px;margin:0 -18px;background:#111;color:#aaa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.status.ok{animation:ok 1.5s}
+.status.err{color:#e88;animation:err 1.5s}
+@keyframes ok{from{background:#1f4a1f;color:#fff}}
+@keyframes err{from{background:#4a1f1f;color:#fff}}
 .place,.who{display:flex;gap:8px;margin-bottom:8px}
-.place .go,.who .go{flex:1;text-align:left}
+.place .go,.who .go{flex:1;text-align:left;min-width:0}
 .go small{display:block;color:#888;font-weight:400}
 .place .small,.who .small{width:48px;padding:12px 0;color:#bbb;text-align:center;text-decoration:none;border-radius:10px;border:1px solid #444;background:#292929}
-.who .go.selected{border-color:#6a6}
 .empty{color:#888}
 .note{color:#888;font-size:.9rem;margin:8px 0 0}
 .on{border-color:#6a6}
 .row{display:flex;gap:10px;align-items:center}
-.row select{flex:1}
+.row input{flex:1}
 h3 .muted{color:#888;font-weight:400;font-size:.9rem}
 h4{margin:16px 0 8px;color:#aaa;font-weight:500}
-.small-amt{padding:12px 10px}
-.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-.danger{color:#e88;border-color:#744}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
 .chips button{padding:8px 12px;font-weight:400;font-size:.9rem}
+.danger{color:#e88;border-color:#744}
 .bar{position:sticky;top:0;z-index:5;background:#111;margin:0 -18px;padding:10px 18px;display:flex;gap:8px;align-items:center;border-bottom:1px solid #2a2a2a}
 .picks{display:flex;gap:6px;flex:1;overflow-x:auto}
-.picks button{padding:10px 14px;white-space:nowrap}
+.picks button{padding:10px 12px;white-space:nowrap}
 .picks button.on{border-color:#6a6;background:#1f331f}
 .picks .live{color:#6c6}
 #server{scroll-margin-top:80px}
-.pill{color:#aaa;text-decoration:none;font-size:.9rem;white-space:nowrap;padding:10px 4px}
+.pill{text-decoration:none;white-space:nowrap;padding:10px 4px}
+.banner{background:#2a2410;border:1px solid #554a1e;border-radius:10px;padding:12px;margin:12px 0 0;color:#eed}
+.banner a{color:#eed}
+.gear{display:grid;grid-template-columns:auto repeat(3,1fr);gap:8px;align-items:center}
+.gear span{color:#aaa;padding-right:4px}
+.kits>:last-child:nth-child(odd){grid-column:span 2}
+#srv-buttons{grid-template-columns:1fr}
+.status:empty{padding:0;min-height:0}
+.linkbtn{display:block;text-align:center;color:#eee;text-decoration:none;padding:12px;border:1px solid #444;border-radius:10px;background:#292929;font-weight:600;box-sizing:border-box}
+.gear button{padding:12px 4px}
+.amts button{padding:12px 14px}
+details{margin-top:12px}
+summary{color:#aaa;padding:10px 0;cursor:pointer}
 </style>
 </head>
 <body>
-<h1>⛏️ Minecraft Control</h1>
-
 <div class="bar">
 <div id="picks" class="picks"></div>
 <a class="pill" id="srv-pill" href="#server" title="Server controls"></a>
 </div>
 <input type="hidden" id="player" value="{{ players[0] if players else '' }}">
+<p id="banner" class="banner" hidden></p>
 
 <div class="card">
-<h3>Online now</h3>
-<div id="online"><p class="empty">Loading…</p></div>
-{% if map_port %}<a class="wide" id="maplink" target="_blank" style="display:block;text-align:center;color:#eee;text-decoration:none;padding:12px;border:1px solid #444;border-radius:10px;background:#292929;font-weight:600;box-sizing:border-box">🗺️ Open live map</a>{% endif %}
-</div>
-
-<div class="card">
-<h3>Player <span class="muted" id="sel-name"></span></h3>
+<h3>Mode <span class="muted sel"></span></h3>
 <div class="grid">
-<button onclick="action('creative')">🔵 Creative</button>
 <button onclick="action('survival')">🟢 Survival</button>
+<button onclick="action('creative')">🔵 Creative</button>
 <button onclick="action('heal')">❤️ Heal &amp; feed</button>
 <button onclick="action('nightvision')">🔦 Night vision</button>
 </div>
-<h4>Send to another player</h4>
-<div class="row">
-<select id="target">
-{% for p in players %}<option>{{p}}</option>{% endfor %}
-</select>
-<button onclick="sendTo()">➡️ Send</button>
-</div>
 </div>
 
 <div class="card">
-<h3>Give items <span class="muted">to the selected player</span></h3>
-<div class="grid">
-{% for id, kit in kits.items() %}<button onclick="giveKit('{{id}}')">{{ kit_icons.get(id, '🎁') }} {{kit[0]}}</button>
-{% endfor %}</div>
-<p class="note">Diamond, netherite, tools and elytra come fully enchanted, and the bow has Infinity, so arrows never run out. Kits land in the inventory, so they still need to put the armor on.</p>
-<h4>Any item</h4>
-<input id="item" list="items" placeholder="Type to search, e.g. golden apple" autocomplete="off">
-<datalist id="items"></datalist>
-<div class="row" style="margin-top:10px">
-<button class="small-amt" onclick="setAmt(1)">1</button>
-<button class="small-amt" onclick="setAmt(16)">16</button>
-<button class="small-amt" onclick="setAmt(64)">64</button>
-<input id="amt" type="number" min="1" max="640" value="1" style="width:90px">
-<button style="flex:1" onclick="giveItem()">🎁 Give</button>
-</div>
-<div id="recent" class="chips"></div>
-</div>
-
-<div class="card">
-<h3>Places</h3>
+<h3>Teleport <span class="muted sel"></span></h3>
+<p id="here" class="note" style="margin:0 0 4px"></p>
+<h4>To a player</h4>
+<div id="others"><p class="empty">Loading…</p></div>
+<h4>To a place</h4>
 {% if people %}<div id="pfilter" class="chips" style="margin:0 0 10px"></div>{% endif %}
 <div id="places"><p class="empty">Loading…</p></div>
-<p class="note">🛏️ sets the selected player's respawn point to that place.</p>
-<button class="wide" id="pedit" onclick="toggleEdit()">✏️ Edit places</button>
-<h4>Add a place</h4>
-{% if people %}<div class="row">
-<input id="pname" placeholder="Name, e.g. Myles's house">
-<select id="pfor" style="flex:0 0 40%"><option value="">For everyone</option>
-{% for p in people %}<option value="{{p}}">For {{p}}</option>{% endfor %}
-</select>
-</div>{% else %}<input id="pname" placeholder="Name, e.g. Myles's house">{% endif %}
-<div class="grid" style="margin-top:10px">
-<button onclick="saveHere()">📌 Save where player is</button>
-<button onclick="saveTyped()">💾 Save X/Y/Z below</button>
+<p class="note">🛏️ sets their respawn point to that place.</p>
+<div class="row" style="margin-top:12px">
+<input id="pname" placeholder="New place name">
+<button onclick="saveHere()" style="white-space:nowrap">📌 Save here</button>
 </div>
-</div>
-
-<div class="card">
-<h3>Teleport</h3>
+<p class="note">Saves where <span class="sel-bare"></span> is standing{% if people %}, in the list you're looking at{% endif %}.</p>
+<details>
+<summary>Coordinates</summary>
 <div class="grid">
-<input id="x" placeholder="X">
-<input id="y" placeholder="Y">
-<input id="z" placeholder="Z">
+<input id="x" placeholder="X" autocomplete="off">
+<input id="y" placeholder="Y" autocomplete="off">
+<input id="z" placeholder="Z" autocomplete="off">
 <select id="dim">
 <option value="minecraft:overworld">Overworld</option>
 <option value="minecraft:the_nether">Nether</option>
 <option value="minecraft:the_end">The End</option>
 </select>
+<button onclick="tp()">📍 Teleport</button>
+<button onclick="saveTyped()">💾 Save as place</button>
 </div>
-<button class="wide" onclick="tp()">📍 Teleport</button>
+</details>
+<button class="wide" id="pedit" onclick="toggleEdit()">✏️ Edit places</button>
+{% if map_port %}<a class="wide linkbtn" id="maplink" target="_blank">🗺️ Open live map</a>{% endif %}
+</div>
+
+<div class="card">
+<h3>Give <span class="muted sel"></span></h3>
+<div class="gear">
+{% for tier, tlabel in tiers %}<span>{{tlabel}}</span>{% for kind, klabel in kinds %}<button onclick="giveKit('{{tier}}_{{kind}}')" title="{{tlabel}} {{klabel|lower}}">{{klabel}}</button>{% endfor %}
+{% endfor %}</div>
+<div class="grid kits" style="margin-top:10px">
+{% for id, kit in specials.items() %}<button onclick="giveKit('{{id}}')">{{ kit_icons.get(id, '🎁') }} {{kit[0]}}</button>
+{% endfor %}</div>
+<p class="note">Diamond and netherite gear, the mace, bow and elytra come fully enchanted. Armor comes with a shield and lands in the inventory, so it still needs putting on.</p>
+<h4>Most asked for</h4>
+<div class="chips">
+{% for item, amt, flabel in favourites %}<button onclick="give('{{item}}', {{amt}})">{{amt}} × {{flabel}}</button>
+{% endfor %}</div>
+<h4>Any item</h4>
+<input id="item" list="items" placeholder="Type to search, e.g. golden apple" autocomplete="off" enterkeyhint="send">
+<datalist id="items"></datalist>
+<div class="row amts" style="margin-top:10px">
+<button onclick="setAmt(1)">1</button>
+<button onclick="setAmt(16)">16</button>
+<button onclick="setAmt(64)">64</button>
+<input id="amt" type="number" min="1" max="640" value="1" inputmode="numeric">
+</div>
+<button class="wide" onclick="giveItem()">🎁 Give</button>
 </div>
 
 <div class="card">
@@ -173,6 +178,7 @@ function mapButton(x, z, dim) {
   a.title = 'Show on map';
   return a;
 }
+const where = pl => `${pl.x} ${pl.y} ${pl.z} · ${DIM_NAMES[pl.dimension] || pl.dimension}`;
 
 // Only used when the server sets API_TOKEN: asked for once, then remembered in this browser.
 function token() {
@@ -190,14 +196,24 @@ async function api(url, opts = {}) {
   }
   return r.json();
 }
+// Flashes so a repeat "Done" still looks new, then fades back out of the way.
+let statusTimer;
+function showStatus(ok, text) {
+  const s = $('status');
+  s.textContent = (ok ? '✓ ' : '✗ ') + String(text).split('\n')[0];
+  s.className = 'status';
+  void s.offsetWidth;  // restart the animation
+  s.className = 'status ' + (ok ? 'ok' : 'err');
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => { s.textContent = ''; }, ok ? 6000 : 12000);
+}
 async function call(url, body) {
   const d = await api(url, {
     method:'POST',
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify(body)
   });
-  $('status').textContent =
-    d.ok ? ('✓ ' + (d.output || 'Done')) : ('✗ ' + d.error);
+  showStatus(d.ok, d.ok ? (d.output || 'Done') : d.error);
   if (d.places) renderPlaces(d.places);
   loadOnline();
   return d;
@@ -222,7 +238,13 @@ function renderServer(d) {
   box.replaceChildren();
   note.textContent = '';
   $('srv-state').textContent = '· ' + (SERVER_TEXT[d.server] || d.server) + (n ? ` · ${n} playing` : '');
-  $('srv-pill').textContent = SERVER_TEXT[d.server] || d.server;
+  $('srv-pill').textContent = (SERVER_TEXT[d.server] || d.server).split(' ')[0];
+  $('srv-pill').title = 'Server is ' + (SERVER_TEXT[d.server] || d.server).split(' ').slice(1).join(' ');
+  const banner = $('banner');
+  banner.hidden = d.server === 'running';
+  if (d.server === 'stopped') banner.innerHTML = '🔴 The server is off. <a href="#server">Start it</a>';
+  else if (d.server === 'starting') banner.textContent = '🟡 The server is starting… back in a minute or two.';
+  else banner.textContent = '⚪ Can\'t find the Minecraft server.';
   if (d.pending) {
     note.textContent = PENDING_TEXT[d.pending.phase](d.pending.op);
     if (d.pending.phase !== 'working') box.append(srvButton('✕ Cancel', () => power('cancel')));
@@ -243,7 +265,7 @@ function renderServer(d) {
   }
 }
 // The selected player is remembered per browser, so a kid's tablet stays on them.
-let onlineNow = [];
+let onlineNow = [], lastOnline = null, lastKey = '';
 try {
   const saved = localStorage.getItem('mcpanel-player');
   if (PLAYERS.includes(saved)) $('player').value = saved;
@@ -251,38 +273,63 @@ try {
 function selectPlayer(name) {
   $('player').value = name;
   try { localStorage.setItem('mcpanel-player', name); } catch (e) {}
-  renderPicks();
-  loadOnline();
+  if (lastOnline) renderOnline(lastOnline);
+  else renderPicks();
+  renderPlaces(lastPlaces);
 }
 function renderPicks() {
-  const box = $('picks');
+  const box = $('picks'), me = $('player').value;
   box.replaceChildren();
   for (const p of PLAYERS) {
-    const b = el('button', p === $('player').value ? 'on' : '');
+    const b = el('button', p === me ? 'on' : '');
     if (onlineNow.includes(p)) b.append(el('span', 'live', '● '));
     b.append(p);
     b.title = onlineNow.includes(p) ? p + ' is playing' : p + ' is not playing';
     b.onclick = () => selectPlayer(p);
     box.append(b);
   }
-  $('sel-name').textContent = '· ' + $('player').value;
+  const away = lastOnline && lastOnline.server === 'running' && !onlineNow.includes(me);
+  for (const s of document.querySelectorAll('.sel')) s.textContent = '· ' + me + (away ? ' (not playing)' : '');
+  for (const s of document.querySelectorAll('.sel-bare')) s.textContent = me;
 }
 function renderOnline(d) {
+  // Only redraw when something changed: replacing buttons mid-tap loses the tap.
+  const key = JSON.stringify(d) + '|' + $('player').value;
+  if (key === lastKey) return;
+  lastKey = key;
+  lastOnline = d;
   onlineNow = d.players.map(p => p.name);
   renderPicks();
   renderServer(d);
-  const box = $('online');
+  const me = $('player').value, mine = d.players.find(p => p.name === me);
+  const here = $('here');
+  here.replaceChildren();
+  if (mine && mine.x !== undefined) {
+    here.append(`${me} is at ${where(mine)}`);
+    if (MAP_PORT) {
+      const a = el('a', '', ' · map');
+      a.href = mapUrl(mine.x, mine.z, mine.dimension);
+      a.target = '_blank';
+      a.style.color = '#aaa';
+      here.append(a);
+    }
+  }
+  const box = $('others');
   box.replaceChildren();
-  if (d.server === 'stopped') box.append(el('p', 'empty', 'The server is off. Start it at the bottom of the page.'));
-  else if (d.server === 'starting') box.append(el('p', 'empty', 'The server is starting…'));
-  else if (!d.players.length) box.append(el('p', 'empty', 'Nobody is playing right now.'));
-  for (const pl of d.players) {
+  const others = d.players.filter(p => p.name !== me);
+  if (d.server !== 'running') box.append(el('p', 'empty', 'The server isn\'t on.'));
+  else if (!others.length) box.append(el('p', 'empty', 'Nobody else is playing.'));
+  for (const pl of others) {
     const row = el('div', 'who');
-    const go = el('button', 'go' + (pl.name === $('player').value ? ' selected' : ''), '🧍 ' + pl.name);
-    go.append(el('small', '', pl.x === undefined ? 'position unknown'
-      : `${pl.x} ${pl.y} ${pl.z} · ${DIM_NAMES[pl.dimension] || pl.dimension}`));
-    go.title = 'Select ' + pl.name;
-    go.onclick = () => selectPlayer(pl.name);
+    const go = el('button', 'go', '➡️ ' + pl.name);
+    go.append(el('small', '', pl.x === undefined ? 'position unknown' : where(pl)));
+    if (PLAYERS.includes(pl.name)) {
+      go.title = `Send ${me} to ${pl.name}`;
+      go.onclick = () => call('/api/tp', {player:me, target:pl.name});
+    } else {
+      go.disabled = true;
+      go.title = pl.name + ' isn\'t in this panel';
+    }
     row.append(go);
     if (MAP_PORT && pl.x !== undefined) row.append(mapButton(pl.x, pl.z, pl.dimension));
     box.append(row);
@@ -296,14 +343,13 @@ async function loadOnline() {
 }
 
 // Place filter ('' = all) is remembered per browser, so a kid's tablet can stay on their places.
+// New places belong to whoever's list is showing; edit mode can change that.
 let placeFilter = '', editing = false, lastPlaces = [];
 try { placeFilter = localStorage.getItem('mcpanel-placefilter') || ''; } catch (e) {}
 if (!PEOPLE.includes(placeFilter)) placeFilter = '';
-if (PEOPLE.length) $('pfor').value = placeFilter;
 
 function setFilter(f) {
   placeFilter = f;
-  $('pfor').value = f;  // new places default to whoever's list you're looking at
   try { localStorage.setItem('mcpanel-placefilter', f); } catch (e) {}
   renderPlaces(lastPlaces);
 }
@@ -335,7 +381,7 @@ function renderPlaces(places) {
   const box = $('places');
   box.replaceChildren();
   if (!places.length) {
-    box.append(el('p', 'empty', 'No places yet. Stand somewhere and press "Save where player is".'));
+    box.append(el('p', 'empty', 'No places yet. Stand somewhere and press "Save here".'));
     return;
   }
   const shown = places.filter(pl => editing || !placeFilter || !pl.for || pl.for === placeFilter);
@@ -344,7 +390,7 @@ function renderPlaces(places) {
     const row = el('div', 'place');
     const go = el('button', 'go', '🏠 ' + pl.name);
     const whose = pl.for && !placeFilter ? ' · ' + pl.for : '';
-    go.append(el('small', '', `${pl.x} ${pl.y} ${pl.z} · ${DIM_NAMES[pl.dimension] || pl.dimension}${whose}`));
+    go.append(el('small', '', where(pl) + whose));
     const del = el('button', 'small danger', '✕');
     del.title = 'Remove ' + pl.name;
     del.onclick = () => confirm('Remove ' + pl.name + '?') && call('/api/places/delete', {name:pl.name});
@@ -355,9 +401,10 @@ function renderPlaces(places) {
       box.append(row);
       continue;
     }
+    go.title = `Send ${$('player').value} to ${pl.name}`;
     go.onclick = () => call('/api/tp', {player:$('player').value, x:pl.x, y:pl.y, z:pl.z, dimension:pl.dimension});
     const bed = el('button', 'small', '🛏️');
-    bed.title = 'Respawn the selected player here';
+    bed.title = `Respawn ${$('player').value} here`;
     bed.onclick = () => call('/api/spawn', {player:$('player').value, place:pl.name});
     row.append(go, bed);
     if (MAP_PORT) row.append(mapButton(pl.x, pl.z, pl.dimension));
@@ -368,13 +415,12 @@ async function loadPlaces() {
   const d = await api('/api/places');
   if (d.places) renderPlaces(d.places);
 }
-function placeFor() { return PEOPLE.length ? $('pfor').value : ''; }
 async function saveHere() {
-  const d = await call('/api/places', {name:$('pname').value, from_player:$('player').value, for:placeFor()});
+  const d = await call('/api/places', {name:$('pname').value, from_player:$('player').value, for:placeFilter});
   if (d.ok) $('pname').value = '';
 }
 async function saveTyped() {
-  const d = await call('/api/places', {name:$('pname').value, x:$('x').value, y:$('y').value, z:$('z').value, dimension:$('dim').value, for:placeFor()});
+  const d = await call('/api/places', {name:$('pname').value, x:$('x').value, y:$('y').value, z:$('z').value, dimension:$('dim').value, for:placeFilter});
   if (d.ok) $('pname').value = '';
 }
 function action(a) {
@@ -401,25 +447,8 @@ for (const s of [...new Set(SUGGEST.map(s => ALIASES[s] ? s : label(s)))].sort()
   $('items').append(new Option(s));
 
 function setAmt(n) { $('amt').value = n; }
-function recent() {
-  try { return JSON.parse(localStorage.getItem('mcpanel-recent') || '[]'); } catch (e) { return []; }
-}
-function renderRecent() {
-  const box = $('recent');
-  box.replaceChildren();
-  for (const r of recent()) {
-    const b = el('button', '', `${r.amt} × ${r.item}`);
-    b.title = 'Give again';
-    b.onclick = () => give(r.item, r.amt);
-    box.append(b);
-  }
-}
-async function give(item, amt) {
-  const d = await call('/api/give', {player:$('player').value, item:ALIASES[item] || item, count:amt});
-  if (!d.ok) return;
-  const list = [{item, amt}].concat(recent().filter(r => r.item !== item || r.amt !== amt)).slice(0, 8);
-  try { localStorage.setItem('mcpanel-recent', JSON.stringify(list)); } catch (e) {}
-  renderRecent();
+function give(item, amt) {
+  call('/api/give', {player:$('player').value, item:ALIASES[item] || item, count:amt});
 }
 function giveItem() {
   const item = $('item').value.trim();
@@ -429,11 +458,7 @@ function giveKit(kit) {
   call('/api/give', {player:$('player').value, kit});
 }
 $('item').addEventListener('keydown', e => { if (e.key === 'Enter') giveItem(); });
-renderRecent();
 
-function sendTo() {
-  call('/api/tp', {player:$('player').value, target:$('target').value});
-}
 function tp() {
   call('/api/tp', {
     player:$('player').value,
@@ -447,7 +472,9 @@ if (MAP_PORT) $('maplink').href = mapUrl();
 renderPicks();
 loadPlaces();
 loadOnline();
-setInterval(loadOnline, 5000);
+// No polling while the phone is locked or the tab is in the background.
+setInterval(() => { if (!document.hidden) loadOnline(); }, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadOnline(); });
 </script>
 </body>
 </html>

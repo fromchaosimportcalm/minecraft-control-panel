@@ -2,19 +2,20 @@
 
 A small web page for running a family or friends Minecraft server from your PC or phone. You don't have to type commands in-game. Built for a parent getting kids where they need to be, not for locking anything down.
 
-- **Online now**: who's playing, where they are and which dimension they're in (refreshes every 5 seconds)
-- **Gamemode**: Creative, Survival
-- **❤️ Heal & feed**: full hearts and hunger
-- **🔦 Night vision**: see clearly in caves and at night for 10 minutes
-- **Send to another player**: works across dimensions
-- **Give items**
-  - **Kits**: one tap for iron, diamond or netherite gear, diamond tools, a bow kit, food, an explorer kit, or elytra and rockets. Diamond and netherite gear, tools and elytra come fully enchanted.
-  - **Any item**: type a name such as `golden apple` or `oak_log` and pick an amount, up to 640. Recent gives show as one-tap buttons.
-- **Places**: saved spots (houses, farms, portals) with one-click teleport
-  - **📌 Save where player is**: saves a spot without typing coordinates
+Laid out for a phone, in the order people actually ask for things: pick a player in the bar at the top, then:
+
+- **Mode**: Survival, Creative, **❤️ Heal & feed** (full hearts and hunger), **🔦 Night vision** (10 minutes)
+- **Teleport**
+  - **To a player**: everyone else who's playing, with where they are (refreshes every 5 seconds). Works across dimensions.
+  - **To a place**: saved spots (houses, farms, portals) with one-tap teleport. **📌 Save here** saves where the player is standing, no coordinates needed.
   - **🛏️ Respawn here**: sets a player's respawn point to a place
   - **Per-person places** (optional): mark a place as one person's, then filter the list to theirs plus the shared ones. Each browser remembers its filter.
-- **Teleport** to typed coordinates in any dimension (`~` relative coordinates work)
+  - **Coordinates** (tucked away): teleport to typed coordinates in any dimension (`~` relative coordinates work), or save them as a place
+- **Give**
+  - **Gear grid**: iron, diamond or netherite armor (with a shield), sword or tools, one tap each. Diamond and netherite come fully enchanted.
+  - **Kits**: an enchanted mace, bow and arrows, elytra and rockets, food, an explorer kit
+  - **Most asked for**: one-tap buttons such as 16 golden apples, a totem or 64 fireworks. Edit `FAVOURITES` in `app.py`.
+  - **Any item**: type a name such as `golden apple` or `oak_log` and pick an amount, up to 640
 - **World**: day/night, clear/rain, Peaceful/Normal difficulty
 - **Server**: turn Minecraft off, on or restart it without kicking anyone
   - With players on, the buttons become **Stop/Restart when everyone leaves**. The panel waits until the server is empty, and you can cancel.
@@ -119,7 +120,7 @@ docker exec <MC_CONTAINER> rcon-cli -- <command>
 - Coordinates must be numbers (`~` allowed for manual teleports).
 - Dimensions must be one of the three vanilla ones.
 - Server controls only run `docker stop`, `start` and `restart` on `MC_CONTAINER`.
-- Item names may only contain letters, numbers and `_`. Enchantments only come from the kits defined in `app.py`.
+- Item names may only contain letters, numbers and `_`. Enchantments only come from the kits defined in `app.py` (`KITS`, `SPECIALS`).
 - Chat-as names must be in `VOICES`; the message is JSON-escaped into a `tellraw`.
 - Events run only scripts listed in `data/events/events.json` on the server; the browser picks one by id.
 

@@ -35,31 +35,41 @@ WEAPON = "[enchantments={sharpness:5,unbreaking:3,mending:1}]"
 TOOL = "[enchantments={efficiency:5,unbreaking:3,mending:1}]"
 
 # Kits are fixed here so item components (enchantments) never come from the browser.
-KITS = {
-    "iron": ("Iron gear", [
-        ("iron_helmet", 1), ("iron_chestplate", 1), ("iron_leggings", 1), ("iron_boots", 1),
-        ("iron_sword", 1), ("shield", 1)]),
-    "diamond": ("Diamond gear", [
-        ("diamond_helmet" + ARMOR, 1), ("diamond_chestplate" + ARMOR, 1),
-        ("diamond_leggings" + ARMOR, 1), ("diamond_boots" + ARMOR, 1),
-        ("diamond_sword" + WEAPON, 1), ("shield", 1)]),
-    "netherite": ("Netherite gear", [
-        ("netherite_helmet" + ARMOR, 1), ("netherite_chestplate" + ARMOR, 1),
-        ("netherite_leggings" + ARMOR, 1), ("netherite_boots" + ARMOR, 1),
-        ("netherite_sword" + WEAPON, 1), ("shield", 1)]),
-    "tools": ("Diamond tools", [
-        ("diamond_pickaxe[enchantments={efficiency:5,unbreaking:3,fortune:3,mending:1}]", 1),
-        ("diamond_axe" + TOOL, 1), ("diamond_shovel" + TOOL, 1), ("shears", 1)]),
-    "bow": ("Bow kit", [
+# Gear shows as a grid on the page: a row per tier, a button per kind (e.g. "diamond_sword").
+GEAR_TIERS = [("iron", "Iron"), ("diamond", "Diamond"), ("netherite", "Netherite")]
+GEAR_KINDS = [("armor", "Armor"), ("sword", "Sword"), ("tools", "Tools")]
+PICKAXE = "[enchantments={efficiency:5,unbreaking:3,fortune:3,mending:1}]"
+KITS = {}
+for tier, label in GEAR_TIERS:
+    # Iron stays plain; diamond and netherite come fully enchanted.
+    a, w, t, p = ("", "", "", "") if tier == "iron" else (ARMOR, WEAPON, TOOL, PICKAXE)
+    KITS[f"{tier}_armor"] = (f"{label} armor", [
+        (f"{tier}_{piece}{a}", 1) for piece in ("helmet", "chestplate", "leggings", "boots")]
+        + [("shield", 1)])
+    KITS[f"{tier}_sword"] = (f"{label} sword", [(f"{tier}_sword{w}", 1)])
+    KITS[f"{tier}_tools"] = (f"{label} tools", [
+        (f"{tier}_pickaxe{p}", 1), (f"{tier}_axe{t}", 1), (f"{tier}_shovel{t}", 1)])
+# One-off kits, shown as buttons under the grid in this order.
+SPECIALS = {
+    "mace": ("Mace", [
+        ("mace[enchantments={wind_burst:3,density:5,breach:4,unbreaking:3,mending:1}]", 1)]),
+    "bow": ("Bow & arrows", [
         ("bow[enchantments={power:5,unbreaking:3,infinity:1}]", 1), ("arrow", 64)]),
+    "elytra": ("Elytra & rockets", [
+        ("elytra[enchantments={unbreaking:3,mending:1}]", 1), ("firework_rocket", 64)]),
     "food": ("Food", [("cooked_beef", 64), ("golden_carrot", 32), ("golden_apple", 4)]),
     "explorer": ("Explorer kit", [
         ("torch", 64), ("white_bed", 1), ("oak_boat", 1), ("compass", 1), ("ender_pearl", 16)]),
-    "elytra": ("Elytra & rockets", [
-        ("elytra[enchantments={unbreaking:3,mending:1}]", 1), ("firework_rocket", 64)]),
 }
-KIT_ICONS = {"iron": "🪖", "diamond": "💎", "netherite": "🛡️", "tools": "⛏️",
-             "bow": "🏹", "food": "🍖", "explorer": "🔦", "elytra": "🪽"}
+KITS.update(SPECIALS)
+KIT_ICONS = {"mace": "🔨", "bow": "🏹", "elytra": "🪽", "food": "🍖", "explorer": "🔦"}
+# "Most asked for": plain items as one-tap buttons. (item ID, amount, label)
+FAVOURITES = [
+    ("golden_apple", 16, "Golden apples"), ("totem_of_undying", 1, "Totem"),
+    ("firework_rocket", 64, "Fireworks"), ("ender_pearl", 16, "Ender pearls"),
+    ("experience_bottle", 64, "XP bottles"), ("cooked_beef", 64, "Steak"),
+    ("torch", 64, "Torches"), ("arrow", 64, "Arrows"), ("shield", 1, "Shield"),
+]
 
 def run_mc(args):
     cmd = ["docker", "exec", "-i", MC_CONTAINER, "rcon-cli", "--"] + args
@@ -162,7 +172,8 @@ def player_position(player):
 @app.get("/")
 def index():
     return render_template("index.html", players=PLAYERS, people=PEOPLE, map_port=MAP_PORT,
-                           kits=KITS, kit_icons=KIT_ICONS)
+                           tiers=GEAR_TIERS, kinds=GEAR_KINDS, specials=SPECIALS,
+                           kit_icons=KIT_ICONS, favourites=FAVOURITES)
 
 @app.post("/api/action")
 def action():
