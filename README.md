@@ -96,7 +96,7 @@ After that the map updates itself as people play.
   ```
 
   One event runs at a time, inside the panel container (Python and the `docker` CLI are available). Its output shows on the page. Pressing a control writes its `op` to the file named in the script's `EVENT_CONTROL` environment variable; the script reads and deletes it.
-- **Playtime**: each child's Minecraft time left today, with **−15 / +15 / +30 min** buttons. This needs a separate daily-allowance timer running on the host; the panel doesn't keep time itself. It reads the timer's folder, mounted into the container and named by `PLAYTIME_DIR`:
+- **Playtime**: each child's Minecraft time left today, with **−15 / −5 / +5 / +15 / +30 min** buttons. This needs a separate daily-allowance timer running on the host; the panel doesn't keep time itself. It reads the timer's folder, mounted into the container and named by `PLAYTIME_DIR`:
 
   | File | What it is |
   |---|---|

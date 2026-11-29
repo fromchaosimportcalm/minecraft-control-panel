@@ -32,7 +32,8 @@ button:active{transform:scale(.98)}
 .kid .left.none{color:#e88}
 .meter{height:8px;border-radius:99px;background:#333;overflow:hidden;margin:8px 0}
 .meter i{display:block;height:100%;background:#6a6;border-radius:inherit}
-.kid .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.kid .grid3{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:8px}
+.kid .grid3 button{padding:12px 0}
 .status{position:sticky;bottom:0;min-height:24px;padding:12px 0;background:#111;color:#aaa}
 </style>
 </head>
@@ -164,8 +165,9 @@ function renderPlaytime(d) {
     meter.append(fill);
     const extra = k.extra ? ` · ${k.extra > 0 ? '+' : '−'}${Math.abs(Math.round(k.extra / 60))} min today` : '';
     const btns = el('div', 'grid3');
-    for (const m of [-15, 15, 30]) {
-      const b = el('button', '', (m > 0 ? '+' : '−') + Math.abs(m) + ' min');
+    for (const m of [-15, -5, 5, 15, 30]) {
+      const b = el('button', '', (m > 0 ? '+' : '−') + Math.abs(m));
+      b.title = (m > 0 ? 'Add ' : 'Take away ') + Math.abs(m) + ' minutes';
       b.onclick = async () => renderPlaytime(await call('/api/playtime', {player: k.name, minutes: m}));
       btns.append(b);
     }
@@ -174,7 +176,7 @@ function renderPlaytime(d) {
   }
   const [h, m] = d.reset.split(':').map(Number);
   const reset = `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
-  box.append(el('p', 'note', `Everyone starts again at ${reset}. Extra time is for today only.`));
+  box.append(el('p', 'note', `Buttons add or take away minutes. Everyone starts again at ${reset}. Extra time is for today only.`));
 }
 async function loadPlaytime() {
   if ($('playtime')) renderPlaytime(await api('/api/playtime'));
