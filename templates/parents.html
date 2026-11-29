@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Minecraft">
+<title>Minecraft for parents</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:650px;margin:auto;padding:18px;background:#111;color:#eee}
+h1{font-size:1.5rem;margin:0}
+h3{margin:0}
+h4{margin:16px 0 8px;color:#aaa;font-weight:500}
+.card{background:#1d1d1d;border-radius:14px;padding:16px;margin:12px 0}
+input,button{font:inherit;border-radius:10px;border:1px solid #444;padding:12px;background:#292929;color:#fff}
+input{width:100%;box-sizing:border-box}
+button{cursor:pointer;font-weight:600}
+button:active{transform:scale(.98)}
+button:disabled{opacity:.5}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.link{background:none;border:0;color:#aaa;font-weight:400;padding:8px 0;text-decoration:underline}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid5{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.grid5 button{padding:12px 0}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{padding:10px 14px;font-weight:400}
+.who{font-size:.9rem;color:#888;font-weight:400}
+.who.on{color:#6c6}
+.left{font-weight:700;font-size:1.2rem}
+.left.none{color:#e88}
+.meter{height:8px;border-radius:99px;background:#333;overflow:hidden;margin:8px 0}
+.meter i{display:block;height:100%;background:#6a6;border-radius:inherit}
+.limit{display:flex;align-items:center;gap:10px;margin-top:10px}
+.limit span{flex:1;color:#bbb}
+.limit button{width:52px;padding:10px 0}
+.note,.empty{color:#888;font-size:.9rem;margin:8px 0 0}
+.status{position:sticky;bottom:0;min-height:24px;padding:12px 0;background:#111;color:#aaa}
+.status.err{color:#e88}
+form .row{display:flex;gap:10px;margin-top:10px}
+form .row input{flex:1}
+</style>
+</head>
+<body>
+
+<div id="signin" hidden>
+<h1>Minecraft for parents</h1>
+<div class="card">
+<form onsubmit="signIn(event)">
+<label for="pw">Your family password</label>
+<div class="row">
+<input id="pw" type="password" autocomplete="current-password" enterkeyhint="go">
+<button>Sign in</button>
+</div>
+</form>
+<p class="note">This phone stays signed in for 30 days.</p>
+</div>
+</div>
+
+<div id="family" hidden>
+<div class="top"><h1 id="fname"></h1><button class="link" onclick="signOut()">Sign out</button></div>
+<div id="kids"></div>
+</div>
+
+<div class="status" id="status"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function show(ok, text) {
+  $('status').className = 'status' + (ok ? '' : ' err');
+  $('status').textContent = (ok ? '✓ ' : '✗ ') + text;
+}
+async function post(url, body) {
+  const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'},
+                              body: JSON.stringify(body || {})});
+  const d = await r.json();
+  show(d.ok, d.ok ? (d.output || 'Done') : d.error);
+  if (d.signin) render({ok: false});
+  return d;
+}
+async function signIn(ev) {
+  ev.preventDefault();
+  const d = await post('/api/parent/signin', {password: $('pw').value});
+  if (d.ok) { $('pw').value = ''; load(); }
+}
+async function signOut() {
+  await post('/api/parent/signout');
+  render({ok: false});
+}
+function button(text, onclick, title) {
+  const b = el('button', '', text);
+  b.onclick = onclick;
+  if (title) b.title = title;
+  return b;
+}
+async function act(url, body) { await post(url, body); load(); }
+
+function fmtReset(r) {
+  const [h, m] = r.split(':').map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
+}
+
+function kidCard(k, d) {
+  const card = el('div', 'card');
+  const top = el('div', 'top');
+  const name = el('h3', '', k.name + ' ');
+  name.append(el('span', 'who' + (k.online ? ' on' : ''), k.online ? '● playing' : 'not playing'));
+  top.append(name);
+  card.append(top);
+
+  if (d.playtime) {
+    card.append(el('h4', '', 'Time today'));
+    if (k.limit) {
+      const allowed = k.limit * 60 + k.extra;
+      card.append(el('div', 'left' + (k.left ? '' : ' none'), k.left ? `${Math.ceil(k.left / 60)} min left` : 'No time left today'));
+      const meter = el('div', 'meter'), fill = el('i');
+      fill.style.width = (allowed > 0 ? Math.min(100, 100 * k.left / allowed) : 0) + '%';
+      meter.append(fill);
+      const extra = k.extra ? ` · ${k.extra > 0 ? '+' : '−'}${Math.abs(Math.round(k.extra / 60))} min extra today` : '';
+      card.append(meter, el('p', 'note', `${Math.floor(k.used / 60)} min played${extra}`));
+      const g = el('div', 'grid5');
+      for (const m of [-15, -5, 5, 15, 30])
+        g.append(button((m > 0 ? '+' : '−') + Math.abs(m), () => act('/api/parent/time', {kid: k.name, minutes: m}),
+                        (m > 0 ? 'Add ' : 'Take away ') + Math.abs(m) + ' minutes today'));
+      card.append(g);
+      const lim = el('div', 'limit');
+      const down = button('−5', () => act('/api/parent/limit', {kid: k.name, minutes: k.limit - 5}), 'Daily limit 5 minutes less');
+      const up = button('+5', () => act('/api/parent/limit', {kid: k.name, minutes: k.limit + 5}), 'Daily limit 5 minutes more');
+      down.disabled = k.limit - 5 < d.min_limit;
+      up.disabled = k.limit + 5 > d.max_limit;
+      lim.append(el('span', '', `Every day: ${k.limit} min`), down, up);
+      card.append(lim);
+    } else {
+      card.append(el('p', 'note', 'No daily limit: they can play as long as they like.'),
+                  button('Set a limit of 30 min a day', () => act('/api/parent/limit', {kid: k.name, minutes: 30})));
+    }
+  }
+
+  card.append(el('h4', '', 'In the game'));
+  const g = el('div', 'grid');
+  g.append(button('🟢 Survival', () => act('/api/parent/do', {kid: k.name, action: 'survival'})),
+           button('🔵 Creative', () => act('/api/parent/do', {kid: k.name, action: 'creative'})),
+           button('❤️ Heal & feed', () => act('/api/parent/do', {kid: k.name, action: 'heal'})));
+  for (const b of g.children) b.disabled = !k.online;
+  card.append(g);
+
+  card.append(el('h4', '', 'Teleport to'));
+  if (k.places.length) {
+    const chips = el('div', 'chips');
+    for (const p of k.places) {
+      const b = button('📍 ' + p, () => act('/api/parent/tp', {kid: k.name, place: p}));
+      b.disabled = !k.online;
+      chips.append(b);
+    }
+    card.append(chips);
+  } else {
+    card.append(el('p', 'empty', `No saved places for ${k.name} yet.`));
+  }
+  if (!k.online) card.append(el('p', 'note', 'These work while they\'re playing.'));
+  return card;
+}
+
+// Only redraw when something changed, so a button isn't replaced mid-tap.
+let lastKey = '';
+function render(d) {
+  const key = JSON.stringify(d);
+  if (key === lastKey) return;
+  lastKey = key;
+  $('signin').hidden = d.ok;
+  $('family').hidden = !d.ok;
+  if (!d.ok) return;
+  $('fname').textContent = `The ${d.family} family`;
+  const box = $('kids');
+  box.replaceChildren(...d.kids.map(k => kidCard(k, d)));
+  if (d.server !== 'running')
+    box.prepend(el('p', 'note', d.server === 'stopped' ? '🔴 The Minecraft server is off right now.' : '🟡 The Minecraft server is starting…'));
+  if (d.playtime && d.reset)
+    box.append(el('p', 'note', `Everyone's time starts again at ${fmtReset(d.reset)}. Extra time is for today only.`));
+}
+async function load() {
+  try { render(await (await fetch('/api/parent/state')).json()); } catch (e) {}
+}
+load();
+setInterval(() => { if (!document.hidden) load(); }, 10000);
+</script>
+</body>
+</html>

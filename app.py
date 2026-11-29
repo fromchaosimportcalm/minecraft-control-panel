@@ -1,10 +1,16 @@
+import getpass
+import hashlib
 import hmac
 import json
 import os
 import re
+import secrets
 import subprocess
+import sys
 import threading
-from flask import Flask, request, jsonify, render_template
+import time
+from datetime import timedelta
+from flask import Flask, request, jsonify, render_template, session
 
 app = Flask(__name__)
 
@@ -209,17 +215,23 @@ def action():
         # 10 minutes, no particles so it doesn't cloud their view.
         args = ["effect", "give", player, "minecraft:night_vision", "600", "0", "true"]
     elif action == "heal":
-        # Instant health maxes out hearts; one tick of high saturation fills hunger.
-        rc, out1 = run_mc(["effect", "give", player, "minecraft:instant_health", "1", "10", "true"])
-        _, out2 = run_mc(["effect", "give", player, "minecraft:saturation", "1", "20", "true"])
-        if rc == 0 and "Applied" in out1:
-            return jsonify(ok=True, output=f"Healed and fed {player}")
-        return jsonify(ok=False, error=out1 or out2 or "Heal failed")
+        ok, msg = heal(player)
+        return jsonify(ok=True, output=msg) if ok else jsonify(ok=False, error=msg)
     else:
         return jsonify(ok=False, error="Unknown action"), 400
 
     rc, output = run_mc(args)
     return jsonify(ok=(rc == 0), output=output)
+
+def heal(player):
+    """Instant health maxes out hearts; one tick of high saturation fills hunger."""
+    rc, out1 = run_mc(["effect", "give", player, "minecraft:instant_health", "1", "10", "true"])
+    _, out2 = run_mc(["effect", "give", player, "minecraft:saturation", "1", "20", "true"])
+    if rc == 0 and "Applied" in out1:
+        return True, f"Healed and fed {player}"
+    if "No entity was found" in out1:
+        return False, f"{player} isn't playing"
+    return False, out1 or out2 or "Heal failed"
 
 def give_error(player, out):
     if "No player was found" in out:
@@ -465,6 +477,231 @@ def delete_place():
         save_places(places)
     return jsonify(ok=True, output=f"Removed {name}", places=places)
 
+
+# ---------- Parents page (/parents) ----------
+# For other families on the server: each family signs in with its own password and can only see
+# and act on its own children. Families live in data/families.json (outside the repo), added with
+#   docker exec -it minecraft-control python app.py family add <family> <kid,kid>
+# Passwords are stored as salted PBKDF2 hashes. The main panel and /backstage are unaffected.
+DATA_DIR = os.path.dirname(PLACES_FILE)
+FAMILIES_FILE = os.path.join(DATA_DIR, "families.json")
+PLAYER_NAME = re.compile(r"^[A-Za-z0-9_]{1,16}$")
+PBKDF2_ROUNDS = 200_000
+
+def load_secret_key():
+    """A random key, made once and kept in data/, that signs the parents' sign-in cookie."""
+    path = os.path.join(DATA_DIR, "secret_key")
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except FileNotFoundError:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        key = secrets.token_hex(32)
+        with open(path, "w") as f:
+            f.write(key)
+        os.chmod(path, 0o600)
+        return key
+
+app.secret_key = load_secret_key()
+app.config.update(SESSION_COOKIE_SAMESITE="Strict", SESSION_COOKIE_HTTPONLY=True,
+                  PERMANENT_SESSION_LIFETIME=timedelta(days=30))
+
+def load_families():
+    try:
+        with open(FAMILIES_FILE) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return []
+
+def hash_password(password, salt=None):
+    salt = salt or secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), PBKDF2_ROUNDS)
+    return f"pbkdf2${PBKDF2_ROUNDS}${salt}${digest.hex()}"
+
+def check_password(password, stored):
+    try:
+        _, rounds, salt, digest = stored.split("$")
+        got = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), int(rounds))
+        return hmac.compare_digest(got.hex(), digest)
+    except (ValueError, AttributeError):
+        return False
+
+# Wrong passwords: at most LOGIN_TRIES per address in LOGIN_WINDOW seconds.
+LOGIN_TRIES, LOGIN_WINDOW = 5, 300
+login_failures = {}
+login_lock = threading.Lock()
+
+def password_tag(fam):
+    """Changes when the family's password does, so a new password signs out old phones."""
+    return hashlib.sha256(fam["password"].encode()).hexdigest()[:16]
+
+def current_family():
+    name = session.get("family")
+    fam = next((f for f in load_families() if f["name"] == name), None) if name else None
+    return fam if fam and session.get("pw") == password_tag(fam) else None
+
+def family_kid(data):
+    """The family signed in and the child this request is about, or (None, error response)."""
+    fam = current_family()
+    if not fam:
+        return None, (jsonify(ok=False, error="Please sign in again", signin=True), 401)
+    kid = data.get("kid", "")
+    if kid not in fam["kids"]:
+        return None, (jsonify(ok=False, error="That isn't one of your children"), 403)
+    return kid, None
+
+@app.get("/parents")
+def parents_page():
+    return render_template("parents.html")
+
+@app.post("/api/parent/signin")
+def parent_signin():
+    ip = request.remote_addr or "?"
+    now = time.time()
+    with login_lock:
+        recent = [t for t in login_failures.get(ip, []) if now - t < LOGIN_WINDOW]
+        login_failures[ip] = recent
+        if len(recent) >= LOGIN_TRIES:
+            return jsonify(ok=False, error="Too many tries. Wait five minutes and try again."), 429
+    password = str(request.get_json(force=True).get("password", ""))
+    fam = next((f for f in load_families() if password and check_password(password, f["password"])), None)
+    if not fam:
+        with login_lock:
+            login_failures.setdefault(ip, []).append(now)
+        return jsonify(ok=False, error="That password isn't right"), 401
+    session.clear()
+    session.permanent = True
+    session["family"] = fam["name"]
+    session["pw"] = password_tag(fam)
+    return jsonify(ok=True, output=f"Signed in as the {fam['name']} family")
+
+@app.post("/api/parent/signout")
+def parent_signout():
+    session.clear()
+    return jsonify(ok=True, output="Signed out")
+
+@app.get("/api/parent/state")
+def parent_state():
+    fam = current_family()
+    if not fam:
+        return jsonify(ok=False, signin=True)
+    state = server_state()
+    online = online_names() if state == "running" else []
+    limits, reset = playtime_config() if PLAYTIME_DIR else ({}, None)
+    places = load_places()
+    kids = []
+    for kid in fam["kids"]:
+        k = {"name": kid, "online": kid in online,
+             "places": [p["name"] for p in places if p.get("for") == kid]}
+        if kid in limits:
+            used, extra = playtime_seconds("used", kid), playtime_seconds("extra", kid)
+            k.update(limit=limits[kid], used=used, extra=extra,
+                     left=max(0, limits[kid] * 60 + extra - used))
+        kids.append(k)
+    return jsonify(ok=True, family=fam["name"], kids=kids, server=state, playtime=bool(PLAYTIME_DIR),
+                   reset=reset, min_limit=MIN_LIMIT, max_limit=MAX_LIMIT)
+
+@app.post("/api/parent/time")
+def parent_time():
+    data = request.get_json(force=True)
+    kid, err = family_kid(data)
+    if err:
+        return err
+    if not PLAYTIME_DIR:
+        return jsonify(ok=False, error="Time limits aren't set up"), 400
+    ok, msg = add_playtime(kid, data.get("minutes", 0))
+    return jsonify(ok=ok, output=msg) if ok else jsonify(ok=False, error=msg)
+
+@app.post("/api/parent/limit")
+def parent_limit():
+    data = request.get_json(force=True)
+    kid, err = family_kid(data)
+    if err:
+        return err
+    if not PLAYTIME_DIR:
+        return jsonify(ok=False, error="Time limits aren't set up"), 400
+    ok, msg = set_limit(kid, data.get("minutes"))
+    return jsonify(ok=ok, output=msg) if ok else jsonify(ok=False, error=msg)
+
+@app.post("/api/parent/do")
+def parent_do():
+    """{kid, action}: heal, survival or creative, for one of the family's own children."""
+    data = request.get_json(force=True)
+    kid, err = family_kid(data)
+    if err:
+        return err
+    if kid not in online_names():
+        return jsonify(ok=False, error=f"{kid} isn't playing right now")
+    action = data.get("action")
+    if action == "heal":
+        ok, msg = heal(kid)
+    elif action in ("survival", "creative"):
+        rc, out = run_mc(["gamemode", action, kid])
+        ok, msg = rc == 0, (f"{kid} is in {action.title()} mode" if rc == 0 else out)
+    else:
+        return jsonify(ok=False, error="Unknown action"), 400
+    return jsonify(ok=ok, output=msg) if ok else jsonify(ok=False, error=msg)
+
+@app.post("/api/parent/tp")
+def parent_tp():
+    """{kid, place}: teleport one of the family's children to one of their own saved places."""
+    data = request.get_json(force=True)
+    kid, err = family_kid(data)
+    if err:
+        return err
+    place = next((p for p in load_places() if p["name"] == data.get("place") and p.get("for") == kid), None)
+    if not place:
+        return jsonify(ok=False, error="Unknown place"), 400
+    if kid not in online_names():
+        return jsonify(ok=False, error=f"{kid} isn't playing right now")
+    rc, out = run_mc(["execute", "in", place["dimension"], "run", "tp", kid,
+                      str(place["x"]), str(place["y"]), str(place["z"])])
+    return jsonify(ok=(rc == 0), output=f"{kid} is at {place['name']}" if rc == 0 else out)
+
+def family_cli(args):
+    """python app.py family add <family> <kid,kid> | password <family> | remove <family> | list"""
+    families = load_families()
+    def save():
+        os.makedirs(DATA_DIR, exist_ok=True)
+        write_atomic(FAMILIES_FILE, json.dumps(families, indent=2) + "\n")
+        os.chmod(FAMILIES_FILE, 0o600)
+    def ask_password():
+        p1 = getpass.getpass("Password for this family: ")
+        if len(p1) < 8:
+            sys.exit("Use at least 8 characters.")
+        if getpass.getpass("Same again: ") != p1:
+            sys.exit("Those didn't match.")
+        if any(check_password(p1, f["password"]) for f in families):
+            sys.exit("Another family already uses that password. Pick a different one.")
+        return hash_password(p1)
+    cmd = args[0] if args else "list"
+    if cmd == "list":
+        for f in families:
+            print(f"{f['name']}: {', '.join(f['kids'])}")
+        if not families:
+            print("No families yet. Add one: python app.py family add <family> <kid,kid>")
+    elif cmd == "add" and len(args) == 3:
+        name, kids = args[1], [k.strip() for k in args[2].split(",") if k.strip()]
+        if any(f["name"].lower() == name.lower() for f in families):
+            sys.exit(f"{name} already exists.")
+        bad = [k for k in kids if not PLAYER_NAME.match(k)]
+        if not kids or bad:
+            sys.exit(f"Kids are Minecraft names (letters, numbers, _): {bad or 'none given'}")
+        families.append({"name": name, "kids": kids, "password": ask_password()})
+        save()
+        print(f"Added {name}: {', '.join(kids)}. They sign in at /parents with that password.")
+    elif cmd == "password" and len(args) == 2:
+        fam = next((f for f in families if f["name"] == args[1]), None) or sys.exit("No such family.")
+        fam["password"] = ask_password()
+        save()
+        print(f"New password set for {fam['name']}. Phones signed in with the old one are signed out.")
+    elif cmd == "remove" and len(args) == 2:
+        families = [f for f in families if f["name"] != args[1]]
+        save()
+        print(f"Removed {args[1]}.")
+    else:
+        sys.exit(family_cli.__doc__)
+
 # Backstage: parent-only tools on a page the main panel never links to, so kids
 # using the panel don't stumble on them.
 @app.get("/backstage")
@@ -521,6 +758,62 @@ def playtime_get():
         return jsonify(ok=True, enabled=False)
     return jsonify(ok=True, **playtime_status())
 
+def add_playtime(player, minutes):
+    """Add (or take away) minutes of today's time for a limited player. Returns (ok, message)."""
+    limits, _ = playtime_config()
+    if player not in limits:
+        return False, f"{player} has no time limit"
+    try:
+        minutes = int(minutes)
+    except (TypeError, ValueError):
+        minutes = 0
+    if not minutes or abs(minutes) > 60:
+        return False, "Minutes must be -60 to 60"
+    with playtime_lock:
+        extra = playtime_seconds("extra", player) + minutes * 60
+        # Never more than MAX_EXTRA_MIN extra, never less than no time at all.
+        extra = max(-limits[player] * 60, min(MAX_EXTRA_MIN * 60, extra))
+        write_atomic(os.path.join(PLAYTIME_DIR, "extra", player), f"{extra}\n")
+    left = limits[player] * 60 + extra - playtime_seconds("used", player)
+    # Show the new time straight away if they're playing; the timer script catches up within a
+    # minute either way (and ends their time then, if there's none left).
+    if left > 0 and player in online_names():
+        run_mc(["scoreboard", "players", "set", player, "ptl", str(left)])
+    return True, (f"{player} has {left // 60} min left today" if left > 0 else f"{player} has no time left today")
+
+MIN_LIMIT, MAX_LIMIT = 5, 240
+
+def set_limit(player, minutes):
+    """Set a player's daily minutes in the timer's config (LIMITS="Name=minutes ...")."""
+    try:
+        minutes = int(minutes)
+    except (TypeError, ValueError):
+        return False, "Minutes must be a number"
+    if not MIN_LIMIT <= minutes <= MAX_LIMIT:
+        return False, f"A daily limit is {MIN_LIMIT} to {MAX_LIMIT} minutes"
+    path = os.path.join(PLAYTIME_DIR, "config")
+    with playtime_lock:
+        try:
+            with open(path) as f:
+                text = f.read()
+        except OSError:
+            return False, "Playtime isn't set up"
+        limits, _ = playtime_config()
+        limits[player] = minutes
+        line = 'LIMITS="%s"' % " ".join(f"{k}={v}" for k, v in limits.items())
+        if re.search(r'^LIMITS="[^"]*"', text, re.M):
+            text = re.sub(r'^LIMITS="[^"]*"', line, text, count=1, flags=re.M)  # keeps the comment
+        else:
+            text = text.rstrip("\n") + "\n" + line + "\n"
+        write_atomic(path, text)
+    return True, f"{player} now has {minutes} min a day"
+
+def write_atomic(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w") as f:
+        f.write(text)
+    os.replace(path + ".tmp", path)
+
 @app.post("/api/playtime")
 def playtime_change():
     """{player, minutes}: add (or with a negative number, take away) minutes for today."""
@@ -529,36 +822,9 @@ def playtime_change():
     if not PLAYTIME_DIR:
         return jsonify(ok=False, error="Playtime isn't set up"), 400
     data = request.get_json(force=True)
-    player = data.get("player", "")
-    limits, _ = playtime_config()
-    if player not in limits:
-        return jsonify(ok=False, error="No time limit for that player"), 400
-    try:
-        minutes = int(data.get("minutes", 0))
-    except (TypeError, ValueError):
-        minutes = 0
-    if not minutes or abs(minutes) > 60:
-        return jsonify(ok=False, error="Minutes must be -60 to 60"), 400
-
-    with playtime_lock:
-        extra = playtime_seconds("extra", player) + minutes * 60
-        # Never more than MAX_EXTRA_MIN extra, never less than no time at all.
-        extra = max(-limits[player] * 60, min(MAX_EXTRA_MIN * 60, extra))
-        os.makedirs(os.path.join(PLAYTIME_DIR, "extra"), exist_ok=True)
-        path = os.path.join(PLAYTIME_DIR, "extra", player)
-        with open(path + ".tmp", "w") as f:
-            f.write(f"{extra}\n")
-        os.replace(path + ".tmp", path)
-    left = limits[player] * 60 + extra - playtime_seconds("used", player)
-
-    # Show the new time straight away if they're playing; the timer script catches up within a
-    # minute either way (and ends their time then, if there's none left).
-    if left > 0 and player in online_names():
-        run_mc(["scoreboard", "players", "set", player, "ptl", str(left)])
-    if left <= 0:
-        msg = f"{player} has no time left today"
-    else:
-        msg = f"{player} has {left // 60} min left today"
+    ok, msg = add_playtime(data.get("player", ""), data.get("minutes", 0))
+    if not ok:
+        return jsonify(ok=False, error=msg), 400
     return jsonify(ok=True, output=msg, **playtime_status())
 
 MAX_SAY = 200
@@ -662,4 +928,7 @@ def health():
     return "ok"
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=8080)
+    if sys.argv[1:2] == ["family"]:
+        family_cli(sys.argv[2:])
+    else:
+        app.run(host="0.0.0.0", port=8080)

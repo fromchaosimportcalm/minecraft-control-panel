@@ -115,11 +115,31 @@ After that the map updates itself as people play.
         - /path/to/your/playtime:/playtime
   ```
 
+## Optional: parents page (other families)
+
+If friends' kids play on your server, their parents can look after their own children from `http://<server-ip>:8080/parents` without getting the main panel or backstage. Each family has its own password and only ever sees its own children:
+
+- **Time today** (needs Playtime, above): time left, **−15 / −5 / +5 / +15 / +30 min**, and their child's **daily limit** (5 to 240 minutes, in steps of 5). A child with no limit gets a "Set a limit" button.
+- **In the game**, while the child is playing: Survival, Creative, Heal & feed.
+- **Teleport** to the child's own saved places (places marked as theirs, see `PEOPLE`).
+
+Add a family on the server (it asks for the password, at least 8 characters, different from every other family's):
+
+```bash
+docker exec -it minecraft-control python app.py family add Smiths Sam,Alex
+docker exec -it minecraft-control python app.py family list
+docker exec -it minecraft-control python app.py family password Smiths   # also signs out their phones
+docker exec -it minecraft-control python app.py family remove Smiths
+```
+
+Families are kept in `data/families.json` with salted, hashed passwords (never the passwords themselves). A parent signs in with just their password; the phone stays signed in for 30 days. Five wrong passwords from one address lock it out for five minutes. The children's names are their Minecraft names, and don't need to be in `PLAYERS`: keep `PLAYERS` to your own family, so the main panel stays yours.
+
 ## Security: read this
 
 - The panel mounts `/var/run/docker.sock` so it can run `docker exec`. That is effectively root on the Docker host. The panel only exposes a fixed set of commands for the players in `PLAYERS`, but treat it as a powerful tool.
 - **Never port-forward the panel or the map to the internet.** Use it on your home network, or over a VPN such as Tailscale or WireGuard.
-- With `API_TOKEN` empty, anyone on your network can use the panel. That's usually fine at home. Set a password if not.
+- With `API_TOKEN` empty, anyone on your network can use the panel. That's usually fine at home. Set a password if not, and do set one once other families use `/parents`: their family password only covers `/parents`, not the main panel or backstage.
+- Parents outside your home need a way in that isn't port forwarding, such as a VPN (Tailscale, WireGuard) or Cloudflare Access in front of a tunnel.
 
 ## Updating and removing
 
@@ -141,7 +161,8 @@ docker exec <MC_CONTAINER> rcon-cli -- <command>
 - Item names may only contain letters, numbers and `_`. Enchantments only come from the kits defined in `app.py` (`KITS`, `SPECIALS`).
 - Chat-as names must be in `VOICES`; the message is JSON-escaped into a `tellraw`.
 - Events run only scripts listed in `data/events/events.json` on the server; the browser picks one by id.
-- Playtime changes are for players in the timer's `LIMITS` only, in whole minutes (−60 to 60 at a time), and only ever write `extra/<name>`.
+- Playtime changes are for players in the timer's `LIMITS` only, in whole minutes (−60 to 60 at a time), and only ever write `extra/<name>` (and, from `/parents`, that child's entry in `LIMITS`).
+- `/parents` requests act only on the signed-in family's own children, checked on every request; teleports only go to places marked as that child's.
 
 Nothing typed in the browser reaches the server console unchecked.
 
