@@ -469,7 +469,97 @@ def delete_place():
 # using the panel don't stumble on them.
 @app.get("/backstage")
 def backstage():
-    return render_template("backstage.html", voices=VOICES)
+    return render_template("backstage.html", voices=VOICES, playtime=bool(PLAYTIME_DIR))
+
+# Playtime (optional, on /backstage): daily Minecraft allowances kept by a separate timer script on
+# the host. PLAYTIME_DIR is that script's folder,
+# mounted into this container: config (LIMITS="Name=minutes ...", DAILY_RESET=06:00), used/<name>
+# and extra/<name> (seconds today). The panel only reads them and writes extra/<name>; the timer
+# script does the counting, the kicking, and letting someone back in once they have time again.
+PLAYTIME_DIR = os.environ.get("PLAYTIME_DIR", "")
+MAX_EXTRA_MIN = 240
+playtime_lock = threading.Lock()
+
+def playtime_config():
+    """({name: minutes a day}, "06:00") from the timer's config, or ({}, None) without one."""
+    try:
+        with open(os.path.join(PLAYTIME_DIR, "config")) as f:
+            text = f.read()
+    except OSError:
+        return {}, None
+    m = re.search(r'^LIMITS="([^"]*)"', text, re.M)
+    limits = {}
+    for kv in (m.group(1).split() if m else []):
+        name, _, mins = kv.partition("=")
+        if mins.isdigit():
+            limits[name] = int(mins)
+    r = re.search(r"^DAILY_RESET=(\d{1,2}:\d{2})", text, re.M)
+    return limits, r.group(1) if r else "06:00"
+
+def playtime_seconds(kind, name):
+    try:
+        with open(os.path.join(PLAYTIME_DIR, kind, name)) as f:
+            return int(f.read().strip() or 0)
+    except (OSError, ValueError):
+        return 0
+
+def playtime_status():
+    limits, reset = playtime_config()
+    kids = []
+    for name, mins in limits.items():
+        used, extra = playtime_seconds("used", name), playtime_seconds("extra", name)
+        kids.append({"name": name, "limit": mins, "used": used, "extra": extra,
+                     "left": max(0, mins * 60 + extra - used)})
+    return {"enabled": bool(limits), "off": os.path.exists(os.path.join(PLAYTIME_DIR, "off")),
+            "reset": reset, "kids": kids}
+
+@app.get("/api/playtime")
+def playtime_get():
+    if not authorized():
+        return jsonify(ok=False, error="Unauthorized"), 401
+    if not PLAYTIME_DIR:
+        return jsonify(ok=True, enabled=False)
+    return jsonify(ok=True, **playtime_status())
+
+@app.post("/api/playtime")
+def playtime_change():
+    """{player, minutes}: add (or with a negative number, take away) minutes for today."""
+    if not authorized():
+        return jsonify(ok=False, error="Unauthorized"), 401
+    if not PLAYTIME_DIR:
+        return jsonify(ok=False, error="Playtime isn't set up"), 400
+    data = request.get_json(force=True)
+    player = data.get("player", "")
+    limits, _ = playtime_config()
+    if player not in limits:
+        return jsonify(ok=False, error="No time limit for that player"), 400
+    try:
+        minutes = int(data.get("minutes", 0))
+    except (TypeError, ValueError):
+        minutes = 0
+    if not minutes or abs(minutes) > 60:
+        return jsonify(ok=False, error="Minutes must be -60 to 60"), 400
+
+    with playtime_lock:
+        extra = playtime_seconds("extra", player) + minutes * 60
+        # Never more than MAX_EXTRA_MIN extra, never less than no time at all.
+        extra = max(-limits[player] * 60, min(MAX_EXTRA_MIN * 60, extra))
+        os.makedirs(os.path.join(PLAYTIME_DIR, "extra"), exist_ok=True)
+        path = os.path.join(PLAYTIME_DIR, "extra", player)
+        with open(path + ".tmp", "w") as f:
+            f.write(f"{extra}\n")
+        os.replace(path + ".tmp", path)
+    left = limits[player] * 60 + extra - playtime_seconds("used", player)
+
+    # Show the new time straight away if they're playing; the timer script catches up within a
+    # minute either way (and ends their time then, if there's none left).
+    if left > 0 and player in online_names():
+        run_mc(["scoreboard", "players", "set", player, "ptl", str(left)])
+    if left <= 0:
+        msg = f"{player} has no time left today"
+    else:
+        msg = f"{player} has {left // 60} min left today"
+    return jsonify(ok=True, output=msg, **playtime_status())
 
 MAX_SAY = 200
 

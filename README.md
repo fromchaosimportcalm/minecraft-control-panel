@@ -85,7 +85,7 @@ After that the map updates itself as people play.
 
 ## Optional: backstage (for the grown-ups)
 
-`http://<server-ip>:8080/backstage` is a page the main panel never links to, so kids using the panel won't find it. It has two tools:
+`http://<server-ip>:8080/backstage` is a page the main panel never links to, so kids using the panel won't find it. It isn't locked, though: set `API_TOKEN` if the kids might go looking. It has these tools:
 
 - **Chat as**: set `VOICES=Shopkeeper,Wizard` in `.env` and you can type in chat as those characters from your phone. It looks exactly like a player talking. Messages are one line, up to 200 characters.
 - **Events**: buttons that run your own scripts, such as a scripted visit from a character. Put the scripts and an `events.json` in `data/events/`, which isn't part of this repo:
@@ -96,6 +96,24 @@ After that the map updates itself as people play.
   ```
 
   One event runs at a time, inside the panel container (Python and the `docker` CLI are available). Its output shows on the page. Pressing a control writes its `op` to the file named in the script's `EVENT_CONTROL` environment variable; the script reads and deletes it.
+- **Playtime**: each child's Minecraft time left today, with **−15 / +15 / +30 min** buttons. This needs a separate daily-allowance timer running on the host; the panel doesn't keep time itself. It reads the timer's folder, mounted into the container and named by `PLAYTIME_DIR`:
+
+  | File | What it is |
+  |---|---|
+  | `config` | `LIMITS="Sam=30 Alex=45"` (minutes a day) and `DAILY_RESET=06:00` |
+  | `used/<name>` | seconds played today (written by the timer) |
+  | `extra/<name>` | seconds added or taken away today (written by the panel, from −the limit to +240 min) |
+
+  When time changes for someone who's online, the panel sets their `ptl` scoreboard score (seconds left), which the timer's datapack shows in game. Without `PLAYTIME_DIR` the card doesn't appear. To turn it on without editing this repo's compose file, add a `docker-compose.override.yml` next to it:
+
+  ```yaml
+  services:
+    minecraft-control:
+      environment:
+        PLAYTIME_DIR: /playtime
+      volumes:
+        - /path/to/your/playtime:/playtime
+  ```
 
 ## Security: read this
 
@@ -123,6 +141,7 @@ docker exec <MC_CONTAINER> rcon-cli -- <command>
 - Item names may only contain letters, numbers and `_`. Enchantments only come from the kits defined in `app.py` (`KITS`, `SPECIALS`).
 - Chat-as names must be in `VOICES`; the message is JSON-escaped into a `tellraw`.
 - Events run only scripts listed in `data/events/events.json` on the server; the browser picks one by id.
+- Playtime changes are for players in the timer's `LIMITS` only, in whole minutes (−60 to 60 at a time), and only ever write `extra/<name>`.
 
 Nothing typed in the browser reaches the server console unchecked.
 

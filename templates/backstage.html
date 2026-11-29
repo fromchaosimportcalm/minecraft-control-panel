@@ -24,6 +24,15 @@ button:active{transform:scale(.98)}
 .empty,.note{color:#888}
 .note{font-size:.9rem;margin:8px 0 0}
 .log{font-family:ui-monospace,monospace;font-size:.85rem;color:#bbb;white-space:pre-wrap;margin:10px 0 0;max-height:240px;overflow-y:auto}
+.kid{padding:12px 0;border-top:1px solid #2a2a2a}
+.kid:first-of-type{border-top:0;padding-top:0}
+.kid .top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.kid .name{font-weight:700;font-size:1.1rem}
+.kid .left{font-weight:700}
+.kid .left.none{color:#e88}
+.meter{height:8px;border-radius:99px;background:#333;overflow:hidden;margin:8px 0}
+.meter i{display:block;height:100%;background:#6a6;border-radius:inherit}
+.kid .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
 .status{position:sticky;bottom:0;min-height:24px;padding:12px 0;background:#111;color:#aaa}
 </style>
 </head>
@@ -41,6 +50,13 @@ button:active{transform:scale(.98)}
 <button>Send</button>
 </form>
 <p class="note">Shows in chat exactly like a player talking.</p>
+</div>
+{% endif %}
+
+{% if playtime %}
+<div class="card">
+<h3>Playtime</h3>
+<div id="playtime"><p class="empty">Loading…</p></div>
 </div>
 {% endif %}
 
@@ -131,13 +147,48 @@ async function loadEvents() {
   log.scrollTop = log.scrollHeight;
 }
 
+function renderPlaytime(d) {
+  const box = $('playtime');
+  if (!box || !d.ok) return;
+  box.textContent = '';
+  if (!d.enabled) { box.append(el('p', 'empty', 'No time limits are set.')); return; }
+  if (d.off) box.append(el('p', 'note', '⏸️ Limits are switched off: everyone can play as long as they like.'));
+  for (const k of d.kids) {
+    const allowed = k.limit * 60 + k.extra;
+    const row = el('div', 'kid');
+    const top = el('div', 'top');
+    top.append(el('span', 'name', k.name),
+               el('span', 'left' + (k.left ? '' : ' none'), k.left ? `${Math.ceil(k.left / 60)} min left` : 'No time left'));
+    const meter = el('div', 'meter'), fill = el('i');
+    fill.style.width = (allowed > 0 ? Math.min(100, 100 * k.left / allowed) : 0) + '%';
+    meter.append(fill);
+    const extra = k.extra ? ` · ${k.extra > 0 ? '+' : '−'}${Math.abs(Math.round(k.extra / 60))} min today` : '';
+    const btns = el('div', 'grid3');
+    for (const m of [-15, 15, 30]) {
+      const b = el('button', '', (m > 0 ? '+' : '−') + Math.abs(m) + ' min');
+      b.onclick = async () => renderPlaytime(await call('/api/playtime', {player: k.name, minutes: m}));
+      btns.append(b);
+    }
+    row.append(top, meter, el('p', 'note', `${k.limit} min a day · ${Math.floor(k.used / 60)} min played${extra}`), btns);
+    box.append(row);
+  }
+  const [h, m] = d.reset.split(':').map(Number);
+  const reset = `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
+  box.append(el('p', 'note', `Everyone starts again at ${reset}. Extra time is for today only.`));
+}
+async function loadPlaytime() {
+  if ($('playtime')) renderPlaytime(await api('/api/playtime'));
+}
+
 try {
   const saved = localStorage.getItem('mcpanel-voice');
   const b = [...document.querySelectorAll('#voices button')].find(x => x.dataset.voice === saved);
   if (b) pickVoice(b);
 } catch (e) {}
 loadEvents();
+loadPlaytime();
 setInterval(loadEvents, 3000);
+setInterval(() => { if (!document.hidden) loadPlaytime(); }, 15000);
 </script>
 </body>
 </html>
